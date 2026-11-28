@@ -136,9 +136,10 @@ def main():
                     log.info("resuming after the candle that opened at %d", last_open)
 
             klines = fetch(last_open + MINUTE_MS)
-            now = now_ms()
-            closed = [k for k in klines if int(k[6]) < now]   # never publish the forming candle
-
+            # The newest candle in a response is the one still forming. Dropping it needs no local clock,
+            # so a drifting container clock can never publish a half-finished candle.
+            closed = klines[:-1]
+        
             del delivery_errors[:]
             sent = sum(1 for k in closed if publish(to_event(k)))
             remaining = producer.flush(30)

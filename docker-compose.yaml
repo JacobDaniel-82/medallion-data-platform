@@ -194,7 +194,7 @@ services:
       KAFKA_TOPIC: binance.klines.1m
       KAFKA_DLQ_TOPIC: binance.klines.1m.dlq
       SYMBOL: BTCUSDT
-      INITIAL_BACKFILL_MINUTES: "10"
+      INITIAL_BACKFILL_MINUTES: "2880"
       SCHEMA_PATH: /contracts/schemas/binance_klines_live.schema.json
     volumes:
       - ./contracts:/contracts:ro
