@@ -155,6 +155,9 @@ def main():
             sys.exit(2)
     else:
         start = low
+    if start > high:
+        log.error("the archive ends at offset %d but the topic only reaches %d, so the topic was recreated: clear %s/ in the bucket and restart", start - 1, high, PREFIX)
+        sys.exit(3)
     log.info("starting at offset %d (topic offsets %d to %d)", start, low, high)
 
     consumer.assign([TopicPartition(TOPIC, PARTITION, start)])
