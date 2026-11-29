@@ -58,7 +58,7 @@ def main():
 
     def bronze_stats():
         return ch.query(
-            "SELECT count(), uniqExact(open_time) FROM bronze_market_candles "
+            "SELECT count(), uniqExact(symbol, `interval`, open_time) FROM bronze_market_candles "
             "WHERE source = 'flink' AND toDate(open_time) = {d:Date}",
             parameters={"d": args.day},
         ).result_rows[0]
@@ -106,8 +106,8 @@ def main():
     )
     after_rows, after_distinct = bronze_stats()
     print(f"  bronze after:   {after_rows} rows, {after_distinct} distinct candles, {after_rows - after_distinct} extra copies")
-    verdict = "MATCH" if after_distinct == before_distinct else f"DIFFERENT: {before_distinct} distinct before, {after_distinct} after"
-    print(f"RESULT: distinct candles {verdict}. Now run dbt so silver and gold pick up the reloaded day.")
+    verdict = "MATCH" if after_distinct == archive_keys else f"DIFFERENT: archive has {archive_keys}, bronze has {after_distinct}"
+    print(f"RESULT: distinct candles in bronze vs the archive of the original run: {verdict}. Now run dbt so silver and gold pick up the reloaded day.")
 
 
 if __name__ == "__main__":

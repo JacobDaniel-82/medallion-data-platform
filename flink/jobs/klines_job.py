@@ -88,14 +88,18 @@ class DedupeAndRoute(KeyedProcessFunction):
 
     def process_element(self, value, ctx):
         ts = int(value["open_time"])
-        if self.seen.value():
-            yield DUPLICATE, f"duplicate dropped: {value['symbol']}|{value['interval']}|{ts}"
-            return
-
         watermark = ctx.timer_service().current_watermark()
         window_end = ts - (ts % WINDOW_MS) + WINDOW_MS
+        already_seen = bool(self.seen.value())
+
+        # Lateness is judged first, so an old event is parked even if its key was seen before.
         if watermark >= window_end - 1 + ALLOWED_LATENESS_MS:
-            yield LATE, json.dumps({"reason": "too_late", "watermark_ms": watermark, "event": value})
+            reason = "too_late_duplicate" if already_seen else "too_late"
+            yield LATE, json.dumps({"reason": reason, "watermark_ms": watermark, "event": value})
+            return
+
+        if already_seen:
+            yield DUPLICATE, f"duplicate dropped: {value['symbol']}|{value['interval']}|{ts}"
             return
 
         self.seen.update(True)
