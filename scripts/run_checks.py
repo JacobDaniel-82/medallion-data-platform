@@ -2,7 +2,8 @@ import os
 import sys
 import uuid
 from pathlib import Path
-
+import json
+import urllib.request
 import alert
 import clickhouse_connect
 import yaml
@@ -77,12 +78,6 @@ def freshness(domain, layer, name, sql, warn_s, error_s):
     seconds = scalar(sql)
     add(domain, layer, name, "freshness", seconds, warn_s, error_s, f"{seconds / 60:.1f} minutes since the latest record")
 
-
-def reconcile(domain, layer, name, left_sql, right_sql, label):SETTLE_SQL = {
-    "crypto": "SELECT dateDiff('second', max(ingested_at), now64(3)) FROM bronze_market_candles WHERE source = 'batch'",
-    "baserow": "SELECT dateDiff('second', max(extracted_at), now64(3)) FROM bronze_baserow_rows",
-}
-
 SETTLE_SQL = {
     "crypto": "SELECT dateDiff('second', max(ingested_at), now64(3)) FROM bronze_market_candles WHERE source = 'batch'",
     "baserow": "SELECT dateDiff('second', max(extracted_at), now64(3)) FROM bronze_baserow_rows",
@@ -112,7 +107,7 @@ shop = contract("baserow_ecommerce")["sla"]
 
 # ---- Freshness ----
 freshness("crypto", "bronze", "bronze_live_freshness",
-          "SELECT dateDiff('second', max(ingested_at), now64(3)) FROM bronze_market_candles WHERE source = 'nifi'",
+          "SELECT dateDiff('second', max(ingested_at), now64(3)) FROM bronze_market_candles WHERE source = 'flink'",
           to_seconds(live["freshness"]["warn_after"]), to_seconds(live["freshness"]["error_after"]))
 freshness("crypto", "bronze", "bronze_batch_freshness",
           "SELECT dateDiff('second', max(ingested_at), now64(3)) FROM bronze_market_candles WHERE source = 'batch'",
@@ -128,9 +123,20 @@ for dom, lay, tbl in [("crypto", "silver", "silver_market_candles"), ("crypto", 
     freshness(dom, lay, f"{tbl}_last_build", LAST_BUILD.format(t=tbl),
               to_seconds(batch["freshness"]["warn_after"]), to_seconds(batch["freshness"]["error_after"]))
 
+# ---- Flink job liveness ----
+FLINK_REST = os.getenv("FLINK_REST", "http://flink-jobmanager:8081")
+try:
+    with urllib.request.urlopen(FLINK_REST + "/jobs/overview", timeout=10) as response:
+        jobs = json.load(response)["jobs"]
+    running = sum(1 for j in jobs if j["name"] == "klines-stream" and j["state"] == "RUNNING")
+    detail = f"{running} klines-stream job(s) running"
+except Exception as exc:
+    running, detail = 0, f"Flink REST unreachable: {str(exc)[:80]}"
+add("crypto", "bronze", "flink_job_running", "liveness", running, None, 1, detail, lower_is_bad=True)
+
 # ---- Volume ----
 n = scalar("SELECT uniqExact(open_time) FROM bronze_market_candles "
-           "WHERE source = 'nifi' AND open_time >= now64(3) - INTERVAL 1 HOUR")
+           "WHERE source = 'flink' AND open_time >= now64(3) - INTERVAL 1 HOUR")
 add("crypto", "bronze", "bronze_live_candles_last_hour", "volume", n, None, live["volume"]["min_candles_per_hour"],
     f"{n} distinct live candles in the last hour", lower_is_bad=True)
 
@@ -146,9 +152,9 @@ for table, minimum in shop["volume"]["min_rows"].items():
 
 # ---- Quarantine rates ----
 rej = scalar("SELECT count() FROM quarantine_market_candles "
-             "WHERE source = 'nifi' AND quarantined_at >= now64(3) - INTERVAL 1 HOUR")
+             "WHERE source = 'flink' AND quarantined_at >= now64(3) - INTERVAL 1 HOUR")
 acc = scalar("SELECT count() FROM bronze_market_candles "
-             "WHERE source = 'nifi' AND ingested_at >= now64(3) - INTERVAL 1 HOUR")
+             "WHERE source = 'flink' AND ingested_at >= now64(3) - INTERVAL 1 HOUR")
 add("crypto", "bronze", "live_reject_rate_pct_1h", "quarantine", reject_rate(rej, acc), None,
     live["quarantine"]["max_reject_rate"] * 100, f"{rej} rejected, {acc} accepted in the last hour")
 

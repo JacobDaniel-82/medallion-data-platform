@@ -4,10 +4,18 @@ owner: data-engineering
 description: Live BTCUSDT 1-minute candles polled from the Binance klines API.
 source:
   system: Binance REST API /api/v3/klines
-  ingestion: Apache NiFi, polled every 60 seconds, forming candle dropped
+  ingestion: Kafka + Flink, polled every 60 seconds, forming candle dropped
 target: medallion_warehouse.bronze_market_candles
 grain: one row per (symbol, interval, open_time)
-
+kafka:
+  topic: binance.klines.1m
+  dead_letter_topic: binance.klines.1m.dlq
+  message_key: "symbol|interval|open_time"
+  schema: contracts/schemas/binance_klines_live.schema.json
+  schema_version: 1.0.0
+  event_time_field: open_time
+  partitions: 1
+  retention: 7 days
 fields:
   - { name: open_time, type: int, unit: epoch_ms, required: true, rules: ["value > 0", "modulo(value, 60000) = 0"] }
   - { name: open_price, type: decimal, required: true, rules: ["value > 0"] }
@@ -27,9 +35,8 @@ record_rules:
 
 warehouse_checks:
   - { name: duplicates_expected_from_overlapping_polls, severity: info, handled_by: silver dedupe }
-  - { name: price_jump_between_candles, severity: warn, rule: "close-to-close move above 2 percent in one minute", enforced_by: dbt test }
-
+  - { name: price_jump_between_candles, severity: warn, rule: "close-to-close move above 2 percent in one minute", enforced_by: "run_checks.py price_jumps_over_2pct_24h" }
 sla:
-  freshness: { column: ingested_at, filter: "source = 'nifi'", warn_after: 5 minutes, error_after: 15 minutes }
+  freshness: { column: ingested_at, filter: "source = 'flink'", warn_after: 5 minutes, error_after: 15 minutes }
   volume: { min_candles_per_hour: 50 }
   quarantine: { max_reject_rate: 0.05, on_breach: alert }
