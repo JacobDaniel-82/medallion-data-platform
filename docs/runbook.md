@@ -1,7 +1,10 @@
 # Runbook
 
 First stop for every alert: the Pipeline Health tab in Superset, or run:
+
 `docker exec crypto-airflow-scheduler python /opt/airflow/scripts/run_checks.py`
+
+## Pipeline and Data Quality Alerts
 
 | Alert | What it means | Check | Fix |
 |---|---|---|---|
@@ -15,10 +18,39 @@ First stop for every alert: the Pipeline Health tab in Superset, or run:
 | `price_jumps_over_2pct_24h` | A one-minute move above 2% | Compare with Binance for that minute | Warning only. A real crash needs no action |
 | dbt test failure | A model broke a rule | `dbt test`, then look at the failing rows | Fix the model or the source data |
 
-Show rejected records and why:
-`SELECT table_name, row_id, arrayStringConcat(failed_rules, ',') AS reason FROM medallion_warehouse.quarantine_baserow_rows ORDER BY quarantined_at DESC LIMIT 20`
+## Streaming Pipeline Alerts (Kafka, Flink and Archive)
 
-Reset to green after testing: remove test rows, then run both daily DAGs and the checks.
-- `ALTER TABLE medallion_warehouse.bronze_baserow_rows DELETE WHERE row_id >= 900000`
-- `ALTER TABLE medallion_warehouse.bronze_market_candles DELETE WHERE source = 'smoketest'`
-- Run `crypto_medallion_pipeline`, then `baserow_medallion_pipeline`, then `run_checks.py`.
+| Alert or symptom | Meaning | Response |
+|---|---|---|
+| `flink_job_running` error | The job is not running, or a task is waiting | `docker exec crypto-flink-jobmanager flink list`. If RESTARTING, start the TaskManager (`docker start crypto-flink-taskmanager`) and do not resubmit. If nothing runs: `docker exec crypto-flink-jobmanager sh -c "tr -d '\r' < /opt/jobs/start_job.sh \| sh"` |
+| Consumer lag growing | Flink is slow or down | `kafka-consumer-groups.sh --describe --group flink-klines`, then check the job |
+| Dead-letter topic growing | Invalid messages | Read it with `kafka-console-consumer.sh --topic binance.klines.1m.dlq --from-beginning`, fix the source |
+| Rows in `late_events` | Events beyond the allowed lateness | Informational. Reload the day from the archive if the data is needed |
+| `archive_status.py` not contiguous | Archiver gap | Check `docker logs crypto-archiver`. If the topic was recreated, clear `binance/` in the bucket and restart the archiver |
+| A day missing from bronze | Data loss | `python scripts\replay_day.py YYYY-MM-DD`, then `python scripts\dbt_env.py run --select path:models/crypto` |
+
+## Quarantine: Show Rejected Records and Why
+
+```sql
+SELECT
+    table_name,
+    row_id,
+    arrayStringConcat(failed_rules, ',') AS reason
+FROM medallion_warehouse.quarantine_baserow_rows
+ORDER BY quarantined_at DESC
+LIMIT 20;
+```
+
+## Reset to Green After Testing
+
+Remove test rows, then run both daily DAGs and the checks.
+
+1. Remove Baserow test rows:
+
+   `ALTER TABLE medallion_warehouse.bronze_baserow_rows DELETE WHERE row_id >= 900000`
+
+2. Remove market candle test rows:
+
+   `ALTER TABLE medallion_warehouse.bronze_market_candles DELETE WHERE source = 'smoketest'`
+
+3. Run `crypto_medallion_pipeline`, then `baserow_medallion_pipeline`, then `run_checks.py`.

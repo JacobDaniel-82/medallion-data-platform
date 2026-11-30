@@ -1,0 +1,7 @@
+Compared candles from 2026-11-28 09:26 to 2026-11-28 16:44 UTC
+  NiFi:  223 candles
+  Flink: 439 candles
+  only in NiFi:  0 []
+  only in Flink: 216 ['12:36', '12:37', '12:38', '12:39', '12:40']
+  same candle, different values: 0
+RESULT: DIFFERENCES FOUND

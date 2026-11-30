@@ -143,7 +143,7 @@ add("crypto", "bronze", "flink_job_running", "liveness", running, None, 1, detai
 
 # ---- Volume ----
 n = scalar("SELECT uniqExact(open_time) FROM bronze_market_candles "
-           "WHERE source = 'flink' AND open_time >= now64(3) - INTERVAL 1 HOUR")
+           "WHERE source = 'flink' AND symbol = 'BTCUSDT' AND open_time >= now64(3) - INTERVAL 1 HOUR")
 add("crypto", "bronze", "bronze_live_candles_last_hour", "volume", n, None, live["volume"]["min_candles_per_hour"],
     f"{n} distinct live candles in the last hour", lower_is_bad=True)
 
@@ -204,7 +204,7 @@ n = scalar("""
                toUnixTimestamp64Milli(open_time) - lagInFrame(toUnixTimestamp64Milli(open_time), 1, toUnixTimestamp64Milli(open_time) - 60000) OVER (ORDER BY open_time) AS gap_ms
         FROM (SELECT open_time, argMax(close_price, ingested_at) AS close_price
               FROM bronze_market_candles
-              WHERE open_time >= now64(3) - INTERVAL 24 HOUR
+              WHERE symbol = 'BTCUSDT' AND open_time >= now64(3) - INTERVAL 24 HOUR
               GROUP BY open_time))
 """ % PRICE_JUMP_PCT)
 add("crypto", "bronze", "price_jumps_over_2pct_24h", "anomaly", n, 0, None,
@@ -212,7 +212,7 @@ add("crypto", "bronze", "price_jumps_over_2pct_24h", "anomaly", n, 0, None,
 
 n = scalar("""
     SELECT 360 - uniqExact(open_time) FROM bronze_market_candles
-    WHERE open_time >= toStartOfMinute(now64(3)) - INTERVAL 363 MINUTE
+    WHERE symbol = 'BTCUSDT' AND open_time >= toStartOfMinute(now64(3)) - INTERVAL 363 MINUTE
       AND open_time < toStartOfMinute(now64(3)) - INTERVAL 3 MINUTE
 """)
 add("crypto", "bronze", "candle_gap_minutes_6h", "anomaly", n, GAP_WARN_MINUTES, GAP_ERROR_MINUTES,

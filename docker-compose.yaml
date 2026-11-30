@@ -121,7 +121,7 @@ services:
     image: apache/nifi:2.3.0
     container_name: crypto-nifi
     restart: unless-stopped
-    profiles: ["legacy"]
+    profiles: ["legacy"]   
     environment:
       NIFI_WEB_HTTPS_PORT: "8443"
       SINGLE_USER_CREDENTIALS_USERNAME: ${NIFI_USERNAME:?Set NIFI_USERNAME in .env}
@@ -177,8 +177,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     ports:
-      - "${MINIO_API_PORT:-9002}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_API_PORT:-9002}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
 
@@ -208,7 +208,7 @@ services:
     mem_limit: 900m
     command: jobmanager
     ports:
-      - "${FLINK_UI_PORT:-8083}:8081"
+      - "127.0.0.1:${FLINK_UI_PORT:-8083}:8081"
     environment:
       CLICKHOUSE_HOST: clickhouse
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
