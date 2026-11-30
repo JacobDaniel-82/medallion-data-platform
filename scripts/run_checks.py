@@ -128,8 +128,15 @@ FLINK_REST = os.getenv("FLINK_REST", "http://flink-jobmanager:8081")
 try:
     with urllib.request.urlopen(FLINK_REST + "/jobs/overview", timeout=10) as response:
         jobs = json.load(response)["jobs"]
-    running = sum(1 for j in jobs if j["name"] == "klines-stream" and j["state"] == "RUNNING")
-    detail = f"{running} klines-stream job(s) running"
+    running = 0
+    for j in jobs:
+        if j["name"] == "klines-stream" and j["state"] == "RUNNING":
+            with urllib.request.urlopen(f"{FLINK_REST}/jobs/{j['jid']}", timeout=10) as response:
+                vertices = json.load(response)["vertices"]
+            # Only counts if every task is running, not merely waiting for a TaskManager.
+            if vertices and all(v["status"] == "RUNNING" for v in vertices):
+                running += 1
+    detail = f"{running} klines-stream job(s) with all tasks running"
 except Exception as exc:
     running, detail = 0, f"Flink REST unreachable: {str(exc)[:80]}"
 add("crypto", "bronze", "flink_job_running", "liveness", running, None, 1, detail, lower_is_bad=True)

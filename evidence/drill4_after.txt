@@ -1,0 +1,29 @@
+# drill4_after   2026-11-30 07:36:07 UTC
+
+Flink jobs: klines-stream=RUNNING
+
+## reconcile_layers.py (exit code 0)
+LAYER                                 EVENTS  DISTINCT  EXTRA COPIES  MISSING
+Kafka topic (all messages)              5485                                -
+  keyed BTCUSDT                         5478      5478             0        -
+  other symbols or unkeyed                 7                                -
+Dead-letter topic                          3                                -
+Bronze (source=flink)                   5478      5478             0        0
+Quarantine (flink)                         0                                -
+Late events (parked)                       0                                -
+Silver (all sources)                    5469      5469             0        0
+Gold hourly (sum of candles)            5460        91             0        0
+Archive (MinIO Parquet)                 5480      5480             0        0
+  archive covers offsets 0..5479; Kafka ends at 5484; 5 newest messages not yet flushed (flush every 5 minutes)
+
+Missing (bronze) = keys in Kafka that are in none of bronze, quarantine, late events or dead-letter.
+Missing (silver) = bronze keys older than the newest silver candle that silver lacks (run dbt first).
+Missing (gold) = silver candles in complete hours minus candles counted in gold (run dbt first).
+RESULT: no events missing and no duplicates in silver, gold or the archive
+
+## check_windows.py (exit code 0)
+5-minute windows for BTCUSDT, 11-26 12:20 to 11-30 07:25 UTC
+  compared: 1093
+  bronze window without a rollup: 0   rollup without bronze candles: 0
+  candle count differs: 0   values differ: 0
+RESULT: all rollups match bronze
