@@ -16,6 +16,7 @@ airflow/plugins/
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+dbt/.user.yml
 
 # Generated data and temporary files
 data/
@@ -28,3 +29,4 @@ Thumbs.db
 # IDE settings
 .vscode/
 .idea/
+

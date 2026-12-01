@@ -10,7 +10,9 @@ An end-to-end data engineering project that ingests data from three sources into
 
 ## Architecture
 
-- **Apache NiFi:** Near-real-time ingestion. Polls the Binance klines API every 60 seconds, splits the response into candles, drops the still-forming one, and posts the rest to the ClickHouse landing table. Timeouts are retried, and permanent errors wait in a funnel queue.
+- **Apache Kafka + Apache Flink (PyFlink):** the live pipeline. A Python producer publishes closed candles to a Kafka topic, and a Flink job validates, deduplicates and windows them into ClickHouse. See "Streaming pipeline: Kafka + Flink" below.
+- **MinIO:** object storage for the raw-event Parquet archive, written by a small archiver service.
+- **Apache NiFi (legacy):** the original live ingestion. Replaced after a side-by-side comparison. Kept in the `legacy` compose profile as a rollback.
 - **Apache Airflow:** Four DAGs:
   - `crypto_medallion_pipeline` (02:00 UTC): load bronze, quality gate, dbt run, dbt test
   - `baserow_medallion_pipeline` (03:00 UTC): load bronze, quality gate, dbt run, dbt test
@@ -228,6 +230,9 @@ Setup after `docker compose up -d`:
 - `scripts/`: loaders, `run_checks.py`, `alert.py`, `make_nifi_insert_url.py`, mock data generator
 - `scenarios/`: SQL used to inject bad records for the failure rehearsal
 - `superset/`: dashboard image, queries and export
+- `producer/`: Kafka producer. `flink/`: Flink image, job and start script. `archiver/`: Kafka to MinIO Parquet archiver.
+- `contracts/schemas/`: JSON Schema for the Kafka topic. `scenarios/`: SQL for the earlier failure tests.
+- `evidence/`: raw before and after output of every drill. `docs/drills/`: one write-up per drill.
 - `docs/`: architecture, runbook, screenshots
 - `.github/workflows/`: CI
 
@@ -237,7 +242,7 @@ Setup after `docker compose up -d`:
 2. Create a Discord (or Slack) webhook in a private channel and put its URL in `ALERT_WEBHOOK_URL`. Keep it out of the repository.
 3. Baserow: create a database `ecommerce_demo`, run `python scripts/generate_baserow_mock_data.py`, and import the three CSV files from `data/baserow/` as tables `customers`, `products` and `orders`.
 4. Build and start: `docker compose up -d --build`. The scripts in `clickhouse/init/` create all tables on first start.
-5. NiFi (https://localhost:8443/nifi): import `nifi/flows/Binance_Live_Market_Ingestion.json`, set the ClickHouse password on the final InvokeHTTP processor, and start the group. `python scripts/make_nifi_insert_url.py` prints the URL for its HTTP URL property.
+5. Start everything with `docker compose up -d --build` (Superset starts too, stop it if memory is tight). Then start the Flink job: `docker exec crypto-flink-jobmanager sh -c "tr -d '\r' < /opt/jobs/start_job.sh | sh"`. The job is lost on a full Docker stop, so run this after every restart. NiFi is optional: `docker compose --profile legacy up -d nifi`.
 6. Airflow (http://localhost:8082): unpause the DAGs, then trigger `crypto_medallion_pipeline` and, after it finishes, `baserow_medallion_pipeline`. Unpause `pipeline_monitor` to start the checks.
 7. Allow about an hour after NiFi starts before the live-volume check turns green.
 8. Optional: set up Superset as described above.

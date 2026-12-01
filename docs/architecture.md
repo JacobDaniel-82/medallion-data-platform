@@ -37,7 +37,7 @@ baserow_medallion_pipeline  (03:00 UTC): load_baserow_bronze  -> dbt_run -> dbt_
 
 Each DAG runs only its own dbt folder (`--select path:models/crypto` or `path:models/baserow`), so a problem in one domain never fails the other. Both use `max_active_runs=1`.
 
-## Live Ingestion (NiFi)
+## Live Ingestion (NiFi) - Replaced by Kafka + Flink, see the README. Kept for reference.
 
 ```
 InvokeHTTP (Binance, every 60s) -> SplitJson -> InvokeHTTP (ClickHouse)
