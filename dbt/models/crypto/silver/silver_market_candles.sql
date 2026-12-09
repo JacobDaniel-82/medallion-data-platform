@@ -25,3 +25,4 @@ where is_final = 1
   and volume >= 0
 order by symbol, `interval`, open_time, ingested_at desc
 limit 1 by symbol, `interval`, open_time
+settings max_bytes_before_external_sort = 1500000000, max_memory_usage = 3500000000, max_threads = 2
