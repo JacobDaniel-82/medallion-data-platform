@@ -32,3 +32,25 @@ models:
         tests:
           - not_null
           - unique
+  - name: agg_return_hist_daily
+    columns:
+      - name: day
+        tests: [not_null]
+
+  - name: agg_volume_q_monthly
+    columns:
+      - name: month
+        tests: [not_null]
+      - name: hour_of_day
+        tests: [not_null]
+  - name: scratch_codec_test
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: symbol
+        data_type: "LowCardinality(String)"
+      - name: open_time
+        data_type: "DateTime64(3, 'UTC') CODEC(DoubleDelta, ZSTD(1))"
+      - name: number_of_trades
+        data_type: "UInt32 CODEC(T64, ZSTD(1))"

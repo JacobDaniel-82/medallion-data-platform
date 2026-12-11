@@ -9,14 +9,18 @@ from envfile import load_env
 load_env()
 
 TAG = sys.argv[1] if len(sys.argv) > 1 else "baseline"
-RUNS = 3
+TABLE = sys.argv[2] if len(sys.argv) > 2 else "silver_market_candles"
+RUNS = int(os.getenv("RUNS", "3"))
+ONLY = os.getenv("ONLY")
+GOLD = sys.argv[3] if len(sys.argv) > 3 else "gold_hourly_market_stats"
 
 text = open("superset/dashboard_queries.sql", encoding="utf-8").read()
 blocks = {}
 for chunk in re.split(r"^-- DATASET: ", text, flags=re.M)[1:]:
     name, _, sql = chunk.partition("\n")
-    blocks[name.strip()] = sql.strip()
-
+    blocks[name.strip()] = sql.strip().replace("silver_market_candles", TABLE).replace("gold_hourly_market_stats", GOLD)
+if ONLY:
+    blocks = {k: v for k, v in blocks.items() if k in ONLY.split(",")}
 ch = clickhouse_connect.get_client(
     host=os.getenv("CLICKHOUSE_HOST", "localhost"),
     port=int(os.getenv("CLICKHOUSE_HTTP_PORT", "8123")),

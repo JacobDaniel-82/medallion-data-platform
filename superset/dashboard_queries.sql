@@ -32,18 +32,18 @@ SELECT hour_of_day,
        round(q[1], 2) AS p50_volume,
        round(q[2], 2) AS p95_volume,
        round(q[3], 2) AS p99_volume
-FROM (SELECT toHour(open_time) AS hour_of_day,
-             quantilesTDigest(0.5, 0.95, 0.99)(volume) AS q
-      FROM medallion_warehouse.silver_market_candles
+FROM (SELECT hour_of_day,
+             quantilesTDigestMerge(0.5, 0.95, 0.99)(q) AS q
+      FROM medallion_warehouse.agg_volume_q_monthly
       GROUP BY hour_of_day)
+ORDER BY hour_of_day
 
 -- DATASET: crypto_return_histogram
 SELECT round(bin.1, 3) AS return_from_pct,
        round(bin.2, 3) AS return_to_pct,
        round(bin.3) AS candles
-FROM (SELECT arrayJoin(histogram(30)(ret)) AS bin
-      FROM (SELECT (close_price / open_price - 1) * 100 AS ret
-            FROM medallion_warehouse.silver_market_candles))
+FROM (SELECT arrayJoin(histogramMerge(30)(h)) AS bin
+      FROM medallion_warehouse.agg_return_hist_daily)
 
 -- DATASET: crypto_hourly_completeness
 SELECT hour_start, candle_count
