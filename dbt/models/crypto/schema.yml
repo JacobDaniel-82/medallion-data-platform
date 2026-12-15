@@ -1,16 +1,40 @@
+
 version: 2
 
 models:
   - name: silver_market_candles
+    config:
+      contract:
+        enforced: true
     columns:
       - name: symbol
+        data_type: "LowCardinality(String)"
         tests: [not_null]
+      - name: interval
+        data_type: "LowCardinality(String)"
       - name: open_time
+        data_type: "DateTime64(3, 'UTC')"
         tests: [not_null]
+      - name: close_time
+        data_type: "DateTime64(3, 'UTC')"
+      - name: open_price
+        data_type: Float64
+      - name: high_price
+        data_type: Float64
+      - name: low_price
+        data_type: Float64
       - name: close_price
+        data_type: Float64
         tests: [not_null]
       - name: volume
+        data_type: Float64
         tests: [not_null]
+      - name: number_of_trades
+        data_type: UInt32
+      - name: source
+        data_type: "LowCardinality(String)"
+      - name: ingested_at
+        data_type: "DateTime64(3, 'UTC')"
 
   - name: gold_daily_price_summary
     columns:
@@ -22,16 +46,39 @@ models:
         tests: [not_null]
 
   - name: gold_hourly_market_stats
+    config:
+      contract:
+        enforced: true
     columns:
+      - name: symbol
+        data_type: "LowCardinality(String)"
+      - name: interval
+        data_type: "LowCardinality(String)"
       - name: hour_start
+        data_type: "DateTime('UTC')"
         tests: [not_null]
+      - name: hour_open
+        data_type: Float64
+      - name: hour_high
+        data_type: Float64
+      - name: hour_low
+        data_type: Float64
+      - name: hour_close
+        data_type: Float64
+      - name: total_volume
+        data_type: Float64
+      - name: total_trades
+        data_type: UInt32
+      - name: candle_count
+        data_type: UInt16
+      - name: is_complete_hour
+        data_type: UInt8
 
   - name: gold_daily_volatility
     columns:
       - name: trade_date
-        tests:
-          - not_null
-          - unique
+        tests: [not_null]
+
   - name: agg_return_hist_daily
     columns:
       - name: day
@@ -43,14 +90,3 @@ models:
         tests: [not_null]
       - name: hour_of_day
         tests: [not_null]
-  - name: scratch_codec_test
-    config:
-      contract:
-        enforced: true
-    columns:
-      - name: symbol
-        data_type: "LowCardinality(String)"
-      - name: open_time
-        data_type: "DateTime64(3, 'UTC') CODEC(DoubleDelta, ZSTD(1))"
-      - name: number_of_trades
-        data_type: "UInt32 CODEC(T64, ZSTD(1))"

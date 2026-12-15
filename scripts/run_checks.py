@@ -180,8 +180,10 @@ add("baserow", "bronze", "baserow_reject_rate_pct_latest_load", "quarantine", re
 
 # ---- Reconciliation between layers ----
 reconcile("crypto", "silver", "bronze_to_silver_candles",
-          "SELECT uniqExact(symbol, `interval`, open_time) FROM bronze_market_candles "
-          "WHERE open_time <= (SELECT max(open_time) FROM silver_market_candles)",
+          "SELECT sum(c) FROM (SELECT symbol, `interval`, uniqExact(open_time) AS c "
+          "FROM bronze_market_candles "
+          "WHERE open_time <= (SELECT max(open_time) FROM silver_market_candles) "
+          "GROUP BY symbol, `interval`) SETTINGS max_threads = 2",
           "SELECT count() FROM silver_market_candles WHERE open_time >= (SELECT min(open_time) FROM bronze_market_candles)",
           "distinct bronze candles vs silver candles")
 reconcile("crypto", "gold", "silver_to_gold_candles",

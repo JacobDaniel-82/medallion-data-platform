@@ -13,8 +13,8 @@ select
     min(low_price) as hour_low,
     argMax(close_price, open_time) as hour_close,
     sum(volume) as total_volume,
-    sum(number_of_trades) as total_trades,
-    count() as candle_count,
+    toUInt32(sum(number_of_trades)) as total_trades,
+    toUInt16(count()) as candle_count,
     candle_count = 60 as is_complete_hour
 from {{ ref('silver_market_candles') }}
 group by symbol, `interval`, hour_start

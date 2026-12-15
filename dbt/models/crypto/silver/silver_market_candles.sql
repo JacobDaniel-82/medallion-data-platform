@@ -1,3 +1,4 @@
+
 {{ config(
     materialized='table',
     engine='MergeTree()',
@@ -5,8 +6,8 @@
 ) }}
 
 select
-    symbol,
-    `interval`,
+    toLowCardinality(symbol) as symbol,
+    toLowCardinality(`interval`) as `interval`,
     open_time,
     close_time,
     open_price,
@@ -14,8 +15,8 @@ select
     low_price,
     close_price,
     volume,
-    number_of_trades,
-    source,
+    toUInt32(number_of_trades) as number_of_trades,
+    toLowCardinality(source) as source,
     ingested_at
 from {{ source('bronze', 'bronze_market_candles') }}
 where is_final = 1
