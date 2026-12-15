@@ -1,0 +1,15 @@
+dataset,runs,median_ms,read_rows,read_mib,peak_mem_mib
+crypto_return_histogram,3,7120.0,50515489,770.8,5.8
+crypto_volume_quantiles,3,1936.0,50515489,770.8,6.0
+crypto_price_ema,3,696.0,841926,17.9,50.5
+crypto_change_24h_asof,3,550.0,1683852,35.8,77.9
+crypto_hourly_completeness,3,114.0,841926,9.6,20.3
+crypto_kpis,3,49.0,212993,1.8,5.8
+crypto_volume_price_correlation,3,19.0,841926,19.3,5.7
+ecom_top_categories_per_country,3,18.0,1981,0.0,2.3
+ecom_order_value_quantiles,3,15.0,1981,0.0,2.3
+ecom_customer_retention,3,8.0,1981,0.0,5.9
+ecom_weekly_trend,3,5.0,1981,0.1,2.8
+ecom_top3_products_per_category,3,5.0,1981,0.1,2.3
+ecom_kpis,3,4.0,1981,0.1,2.3
+crypto_daily_volume_sparkbar,3,3.0,946,0.1,2.1

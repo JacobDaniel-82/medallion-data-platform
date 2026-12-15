@@ -1,0 +1,4 @@
+dataset,runs,median_ms,read_rows,read_mib,peak_mem_mib
+crypto_change_24h_asof,7,182.0,1683864,20.9,61.7
+crypto_price_ema,7,148.0,841932,10.4,44.7
+crypto_hourly_completeness,7,96.0,841932,4.8,11.7
