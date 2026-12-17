@@ -215,6 +215,61 @@ Setup after `docker compose up -d`:
 2. Create a read-only ClickHouse user: `CREATE USER superset_ro IDENTIFIED BY '<password>'` and `GRANT SELECT ON medallion_warehouse.* TO superset_ro`.
 3. In Superset (http://localhost:8088), add a ClickHouse Connect database with host `clickhouse`, port `8123`, database `medallion_warehouse` and that user, then import the bundle from `superset/dashboard_export/`.
 
+## Performance and storage tuning at 50M rows
+
+The tables were small enough that nothing was slow, so tuning started by growing the data. Each change was measured before and after, and only changes the measurements justified were kept. Raw results are in `results/` (one CSV per experiment).
+
+### Scale and method
+
+- `scripts/backfill_history.py` loads Binance public monthly 1m klines (39 symbols, May 2024 to Oct 2026) through the normal ingestion contract with `source = 'backfill'`. It is resumable and retries dropped connections. Bronze holds about 50.5M rows.
+- `scripts/measure_queries.py <tag> [silver_table] [gold_table]` runs every dataset in `superset/dashboard_queries.sql` (3 runs, the first one cold), tags each run with `log_comment`, and reads duration, rows read, bytes read and peak memory from `system.query_log`. The old queries are kept in `superset/dashboard_queries_before.sql`.
+
+### Results for the five slowest dashboard queries
+
+| Query | Before | After | Rows read | Bytes read | Change that did it |
+|---|---|---|---|---|---|
+| `crypto_return_histogram` | 7,120 ms | 10 ms | 50.5M to 949 | 770.8 to 0.9 MiB | daily rollup table |
+| `crypto_volume_quantiles` | 1,936 ms | 19 ms | 50.5M to 762 | 770.8 to 0.1 MiB | monthly rollup table |
+| `crypto_price_ema` | 261 ms | 148 ms | 842k | 17.9 to 10.4 MiB | gold column types |
+| `crypto_change_24h_asof` | 224 ms | 182 ms | 1.68M | 35.8 to 20.9 MiB | gold column types |
+| `crypto_hourly_completeness` | 114 ms | 96 ms | 842k | 9.6 to 4.8 MiB | gold column types |
+
+On the last three, the queries were already under 300 ms, so the time differences are within noise. The reduction in bytes read is the evidence. Bytes read can be predicted: rows read (`EXPLAIN ESTIMATE`, marks x 8,192) times the width of the columns the query touches. For `crypto_hourly_completeness`: 841,932 rows x (4 B `hour_start` + 2 B `candle_count`) = 4.8 MiB.
+
+### What was changed
+
+- **Pre-aggregation:** the two slow queries scanned every row. `agg_return_hist_daily` and `agg_volume_q_monthly` (dbt models, `AggregatingMergeTree`) store partial aggregate states, so the dashboard merges under 1,000 rows. A dbt test checks that the histogram total equals the silver row count. Quantiles were within about 0.35% of the exact t-digest result on the hours checked, and histogram bin edges are approximate.
+- **Column types and codecs:** `LowCardinality(String)` for symbol, interval and source, `UInt32` for trades (maximum observed 423,773, and the trade sums were identical after conversion), `DoubleDelta` on timestamps, `T64` on trades. Bronze went from 1.47 GiB to 832 MiB. Gold hourly uses the same types through dbt contracts.
+- **Storage lifecycle:** a TTL moves bronze parts older than 6 months to the `cold` volume, backed by the MinIO bucket `coldtier` (`clickhouse/config/storage.xml`). About 84% of rows (704 MiB) moved.
+- **Partition key:** unchanged (`toYYYYMM(open_time)`). No dashboard query filters by time, so a different key would not reduce rows read. Other keys were not tested.
+- **Rebuild without downtime:** a tuned copy of bronze was built next to the old one, caught up, then swapped with `EXCHANGE TABLES`. The materialized views write to the table by name, so ingestion continued (new Flink rows landed after the swap).
+
+### Tried and rejected
+
+- `Gorilla` on prices made the columns about 2.4x bigger than the default codec.
+- `ZSTD(1)` and `ZSTD(3)` on prices and volume gave no meaningful gain, so those columns use the default codec.
+- A daily volume rollup was replaced by the monthly one (761 rows instead of 22,659, about 20 ms instead of 380 ms).
+
+### Effects on the rest of the pipeline
+
+- **dbt:** 17/17 tests pass. The `unique(trade_date)` test on `gold_daily_volatility` assumed one symbol, so it was replaced by a unique-per-symbol-per-day test.
+- **Alerts:** the `bronze_to_silver_candles` reconciliation ran out of memory at this size (server cap about 2 GiB). It now counts per symbol and sums, with a peak of 582 MiB and the same result.
+- **Replay:** `replay_day.py 2026-11-28` reloaded 1,440 candles, 0 rejected, result MATCH.
+
+### Setup notes for the tiered storage
+
+1. Create the MinIO bucket `coldtier` **before** starting ClickHouse. Otherwise ClickHouse crash-loops on startup with `NoSuchBucket` while checking the `minio_cold` disk.
+2. `docker-compose.yaml` mounts `clickhouse/config/storage.xml` and passes the MinIO credentials to ClickHouse. Adding this to an existing setup needs one ClickHouse restart.
+3. The policy and TTL are not in `clickhouse/init/`, because CI has no MinIO. `clickhouse/config/apply_tiering.sql` records the statements for an existing table.
+4. dbt contracts compare `data_type` as text, so `CODEC(...)` cannot go in a dbt model. Codecs live in the bronze DDL. dbt silver and gold use `LowCardinality` and small integer types only.
+
+### Known limitations
+
+- MinIO sits on the same disk as ClickHouse, so the TTL shows the lifecycle but frees no real space. A remote store would likely make cold reads slower.
+- `crypto_kpis`, the histogram and the quantiles pool all 39 symbols, so those charts are not meaningful per coin.
+- The Superset datasets for the histogram and quantiles must be updated to the new SQL in `superset/dashboard_queries.sql`. The bundle in `superset/dashboard_export/` still holds the old queries.
+- The 36% disk saving measured on silver used a hand-built table with codecs. The dbt silver has types but no codecs, so its disk size is higher.
+
 ## CI/CD
 
 - **CI:** `.github/workflows/dbt-ci.yml` starts a temporary ClickHouse, creates all tables from `clickhouse/init/`, loads synthetic crypto and Baserow data (deliberately messy), then runs `dbt run` and `dbt test`. A broken model or failing test turns the push red.
@@ -235,6 +290,8 @@ Setup after `docker compose up -d`:
 - `evidence/`: raw before and after output of every drill. `docs/drills/`: one write-up per drill.
 - `docs/`: architecture, runbook, screenshots
 - `.github/workflows/`: CI
+- `results/`: before and after measurements (one CSV per tuning experiment)
+- `clickhouse/config/`: ClickHouse server config (`storage.xml` for the MinIO cold tier) and `apply_tiering.sql`
 
 ## Running Locally
 
